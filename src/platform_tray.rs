@@ -223,116 +223,218 @@ mod mac {
 
 #[cfg(target_os = "windows")]
 mod win {
-    use std::cell::Cell;
+    use std::ffi::c_void;
     use std::mem::size_of;
+    use std::sync::mpsc;
 
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use tray_icon::menu::{Menu, MenuEvent, MenuItem};
-    use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
-    use windows_sys::Win32::Foundation::POINT;
+    use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+    use windows_sys::Win32::Foundation::{HWND, POINT};
     use windows_sys::Win32::Graphics::Gdi::{
         GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
     };
+    use windows_sys::Win32::System::Threading::GetCurrentThreadId;
     use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
-    use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        DispatchMessageW, GetCursorPos, GetMessageW, IsIconic, MSG, PostThreadMessageW, SW_HIDE,
+        SW_RESTORE, SW_SHOW, SetForegroundWindow, ShowWindow, TranslateMessage, WM_APP, WM_QUIT,
+    };
 
     use super::{TrayAnchor, TrayCommand, format_tooltip};
 
+    const WM_TRAY_UPDATE: u32 = WM_APP + 1;
+
     pub fn set_accessory_activation_policy() {}
 
+    /// Hide a GPUI window on Windows (minimize-to-tray behavior).
+    pub fn hide_window(window: &gpui::Window) {
+        if let Some(hwnd) = hwnd_from_window(window) {
+            unsafe {
+                ShowWindow(hwnd, SW_HIDE);
+            }
+        }
+    }
+
+    /// Show and bring a previously hidden GPUI window back to the foreground on Windows.
+    pub fn show_window(window: &gpui::Window) {
+        if let Some(hwnd) = hwnd_from_window(window) {
+            unsafe {
+                ShowWindow(hwnd, SW_SHOW);
+                if IsIconic(hwnd) != 0 {
+                    ShowWindow(hwnd, SW_RESTORE);
+                }
+                SetForegroundWindow(hwnd);
+            }
+        }
+    }
+
+    fn hwnd_from_window(window: &gpui::Window) -> Option<HWND> {
+        let handle = HasWindowHandle::window_handle(window).ok()?;
+        match handle.as_raw() {
+            RawWindowHandle::Win32(win32) => Some(win32.hwnd.get() as *mut c_void as HWND),
+            _ => None,
+        }
+    }
+
+    struct TrayStatusUpdate {
+        any_on: bool,
+        on_count: usize,
+        total_count: usize,
+    }
+
     pub struct PlatformStatusTray {
-        tray: Option<TrayIcon>,
-        icon_on: Option<Icon>,
-        icon_off: Option<Icon>,
-        last_any_on: Cell<Option<bool>>,
+        update_tx: mpsc::Sender<TrayStatusUpdate>,
+        thread_id: u32,
+    }
+
+    impl Drop for PlatformStatusTray {
+        fn drop(&mut self) {
+            if self.thread_id != 0 {
+                unsafe {
+                    PostThreadMessageW(self.thread_id, WM_QUIT, 0, 0);
+                }
+            }
+        }
     }
 
     impl PlatformStatusTray {
         pub fn new(tx: async_channel::Sender<TrayCommand>) -> Self {
-            let icon_on = build_bulb_icon(true);
-            let icon_off = build_bulb_icon(false);
+            let (update_tx, update_rx) = mpsc::channel::<TrayStatusUpdate>();
+            let (tid_tx, tid_rx) = mpsc::sync_channel::<u32>(1);
 
-            let menu = Menu::new();
-            let open_item = MenuItem::new("Open Hue Studio", true, None);
-            let quit_item = MenuItem::new("Quit Hue Studio", true, None);
-            let open_id = open_item.id().clone();
-            let quit_id = quit_item.id().clone();
-            let _ = menu.append(&open_item);
-            let _ = menu.append(&quit_item);
-
-            let mut builder = TrayIconBuilder::new()
-                .with_tooltip(format_tooltip(0, 0))
-                .with_menu(Box::new(menu))
-                .with_menu_on_left_click(false);
-
-            if let Some(icon) = icon_off.clone() {
-                builder = builder.with_icon(icon);
-            }
-
-            let tray = builder.build().ok();
-
-            // Forward left-clicks on the Windows tray icon to toggle the docked popover.
-            let tx_click = tx.clone();
+            let tx_events = tx.clone();
             std::thread::Builder::new()
-                .name("hue-win-tray-clicks".into())
+                .name("hue-win-tray".into())
                 .spawn(move || {
-                    let rx = TrayIconEvent::receiver();
-                    while let Ok(event) = rx.recv() {
-                        if let TrayIconEvent::Click {
-                            button: MouseButton::Left,
-                            button_state: MouseButtonState::Up,
-                            position,
-                            ..
-                        } = event
-                        {
-                            let anchor = anchor_from_win32_point(
-                                position.x.round() as i32,
-                                position.y.round() as i32,
-                            );
-                            let _ = tx_click.try_send(TrayCommand::TogglePopover(anchor));
+                    let tid = unsafe { GetCurrentThreadId() };
+
+                    let icon_on = build_bulb_icon(true);
+                    let icon_off = build_bulb_icon(false);
+
+                    let menu = Menu::new();
+                    let open_item = MenuItem::new("Open Hue Studio", true, None);
+                    let quit_item = MenuItem::new("Quit Hue Studio", true, None);
+                    let open_id = open_item.id().clone();
+                    let quit_id = quit_item.id().clone();
+                    let _ = menu.append(&open_item);
+                    let _ = menu.append(&quit_item);
+
+                    let mut builder = TrayIconBuilder::new()
+                        .with_tooltip(format_tooltip(0, 0))
+                        .with_menu(Box::new(menu))
+                        .with_menu_on_left_click(false);
+
+                    if let Some(icon) = icon_off.clone() {
+                        builder = builder.with_icon(icon);
+                    }
+
+                    let tray = match builder.build() {
+                        Ok(t) => Some(t),
+                        Err(err) => {
+                            eprintln!("Failed to create Windows system tray icon: {err}");
+                            None
+                        }
+                    };
+
+                    // Forward left-clicks on the Windows tray icon to toggle the docked popover.
+                    let tx_click = tx_events.clone();
+                    std::thread::Builder::new()
+                        .name("hue-win-tray-clicks".into())
+                        .spawn(move || {
+                            let rx = TrayIconEvent::receiver();
+                            while let Ok(event) = rx.recv() {
+                                if let TrayIconEvent::Click {
+                                    button: MouseButton::Left,
+                                    button_state: MouseButtonState::Up,
+                                    position,
+                                    ..
+                                } = event
+                                {
+                                    let anchor = anchor_from_win32_point(
+                                        position.x.round() as i32,
+                                        position.y.round() as i32,
+                                    );
+                                    let _ = tx_click.try_send(TrayCommand::TogglePopover(anchor));
+                                }
+                            }
+                        })
+                        .ok();
+
+                    // Forward right-click context menu selections (Open Studio / Quit).
+                    std::thread::Builder::new()
+                        .name("hue-win-tray-menu".into())
+                        .spawn(move || {
+                            let rx = MenuEvent::receiver();
+                            while let Ok(event) = rx.recv() {
+                                if event.id == open_id {
+                                    let _ = tx_events.try_send(TrayCommand::OpenStudio);
+                                } else if event.id == quit_id {
+                                    let _ = tx_events.try_send(TrayCommand::Quit);
+                                }
+                            }
+                        })
+                        .ok();
+
+                    // Force creation of this thread's Win32 message queue before sharing thread_id.
+                    let mut msg: MSG = unsafe { std::mem::zeroed() };
+                    let _ = tid_tx.send(tid);
+
+                    let mut last_any_on: Option<bool> = None;
+
+                    // Standard Win32 message pump dedicated to the tray icon's hidden HWND.
+                    unsafe {
+                        while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
+                            if msg.message == WM_TRAY_UPDATE {
+                                let mut latest = None;
+                                while let Ok(u) = update_rx.try_recv() {
+                                    latest = Some(u);
+                                }
+                                if let (Some(u), Some(tray)) = (latest, &tray) {
+                                    if last_any_on != Some(u.any_on) {
+                                        let icon = if u.any_on {
+                                            icon_on.clone()
+                                        } else {
+                                            icon_off.clone()
+                                        };
+                                        if let Some(icon) = icon {
+                                            let _ = tray.set_icon(Some(icon));
+                                        }
+                                        last_any_on = Some(u.any_on);
+                                    }
+                                    let _ = tray
+                                        .set_tooltip(Some(format_tooltip(u.on_count, u.total_count)));
+                                }
+                                continue;
+                            }
+                            TranslateMessage(&msg);
+                            DispatchMessageW(&msg);
                         }
                     }
+
+                    // Explicitly drop `tray` on its owning thread before exit so the icon disappears cleanly.
+                    drop(tray);
                 })
                 .ok();
 
-            // Forward right-click context menu selections (Open Studio / Quit).
-            std::thread::Builder::new()
-                .name("hue-win-tray-menu".into())
-                .spawn(move || {
-                    let rx = MenuEvent::receiver();
-                    while let Ok(event) = rx.recv() {
-                        if event.id == open_id {
-                            let _ = tx.try_send(TrayCommand::OpenStudio);
-                        } else if event.id == quit_id {
-                            let _ = tx.try_send(TrayCommand::Quit);
-                        }
-                    }
-                })
-                .ok();
-
+            let thread_id = tid_rx.recv().unwrap_or(0);
             Self {
-                tray,
-                icon_on,
-                icon_off,
-                last_any_on: Cell::new(None),
+                update_tx,
+                thread_id,
             }
         }
 
         pub fn update_status(&self, any_on: bool, on_count: usize, total_count: usize) {
-            let Some(tray) = &self.tray else {
-                return;
-            };
-            if self.last_any_on.get() != Some(any_on) {
-                let icon = if any_on {
-                    self.icon_on.clone()
-                } else {
-                    self.icon_off.clone()
-                };
-                if let Some(icon) = icon {
-                    let _ = tray.set_icon(Some(icon));
+            let _ = self.update_tx.send(TrayStatusUpdate {
+                any_on,
+                on_count,
+                total_count,
+            });
+            if self.thread_id != 0 {
+                unsafe {
+                    PostThreadMessageW(self.thread_id, WM_TRAY_UPDATE, 0, 0);
                 }
-                self.last_any_on.set(Some(any_on));
             }
-            let _ = tray.set_tooltip(Some(format_tooltip(on_count, total_count)));
         }
 
         #[allow(dead_code)]
@@ -491,7 +593,7 @@ fn format_tooltip(on_count: usize, total_count: usize) -> String {
 pub use mac::{PlatformStatusTray, set_accessory_activation_policy};
 
 #[cfg(target_os = "windows")]
-pub use win::{PlatformStatusTray, set_accessory_activation_policy};
+pub use win::{PlatformStatusTray, hide_window, set_accessory_activation_policy, show_window};
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 pub fn set_accessory_activation_policy() {}

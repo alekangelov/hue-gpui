@@ -194,6 +194,8 @@ impl AppShell {
         if let Some(handle) = existing {
             let still_alive = handle
                 .update(cx, |view, window, cx| {
+                    #[cfg(target_os = "windows")]
+                    crate::platform_tray::show_window(window);
                     let fh = view.focus_handle(cx);
                     window.focus(&fh);
                     window.activate_window();
@@ -228,6 +230,11 @@ impl AppShell {
                 ..Default::default()
             },
             |window, cx| {
+                #[cfg(target_os = "windows")]
+                window.on_window_should_close(cx, |window, _cx| {
+                    crate::platform_tray::hide_window(window);
+                    false
+                });
                 let view = cx.new(|cx| StudioWindow::new(app.clone(), cx));
                 let fh = view.read(cx).focus_handle(cx);
                 window.focus(&fh);
