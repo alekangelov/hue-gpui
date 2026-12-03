@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use gpui::{App, Application, prelude::*};
 
-use platform_tray::{MacStatusTray, TrayAnchor, set_accessory_activation_policy};
+use platform_tray::{PlatformStatusTray, TrayCommand, set_accessory_activation_policy};
 use ui::app::{AppShell, HueApp, bind_keys};
 
 fn main() {
@@ -20,17 +20,17 @@ fn main() {
         let app = cx.new(HueApp::new);
         AppShell::init(app.clone(), cx);
 
-        let (tray_tx, tray_rx) = async_channel::unbounded::<TrayAnchor>();
-        let tray = Rc::new(MacStatusTray::new(tray_tx));
+        let (tray_tx, tray_rx) = async_channel::unbounded::<TrayCommand>();
+        let tray = Rc::new(PlatformStatusTray::new(tray_tx));
 
-        // Sync initial menu bar icon state
+        // Sync initial tray / menu bar icon state
         {
             let state = &app.read(cx).state;
             let on_count = state.lights.iter().filter(|l| l.on.on).count();
             tray.update_status(on_count > 0, on_count, state.lights.len());
         }
 
-        // Keep the macOS menu bar icon & tooltip synced live with Hue state / SSE updates
+        // Keep the tray / menu bar icon & tooltip synced live with Hue state / SSE updates
         let tray_for_observer = tray.clone();
         cx.observe(&app, move |app, cx| {
             let state = &app.read(cx).state;
@@ -39,20 +39,29 @@ fn main() {
         })
         .detach();
 
-        // Listen for clicks on the top menu bar icon to toggle the docked quick-edit popover
+        // Listen for tray / menu bar clicks and context menu commands
         let tray_keepalive = tray.clone();
         cx.spawn(async move |cx| {
             let _keep_tray_alive = tray_keepalive;
-            while let Ok(anchor) = tray_rx.recv().await {
-                let _ = cx.update(|cx| {
-                    AppShell::toggle_popover(anchor, cx);
+            while let Ok(cmd) = tray_rx.recv().await {
+                let _ = cx.update(|cx| match cmd {
+                    TrayCommand::TogglePopover(anchor) => {
+                        AppShell::toggle_popover(anchor, cx);
+                    }
+                    TrayCommand::OpenStudio => {
+                        AppShell::open_studio(cx, None, false);
+                    }
+                    TrayCommand::Quit => {
+                        cx.quit();
+                    }
                 });
             }
         })
         .detach();
 
         // On macOS, open the docked popover right under the menu bar icon on launch;
-        // on other platforms, open the full Studio window.
+        // on Windows, open Studio while staying alive in the system tray when closed;
+        // on Linux (no tray), exit when the last window closes.
         #[cfg(target_os = "macos")]
         {
             if let Some(anchor) = tray.current_anchor() {
@@ -61,7 +70,11 @@ fn main() {
                 AppShell::open_studio(cx, None, false);
             }
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(target_os = "windows")]
+        {
+            AppShell::open_studio(cx, None, false);
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         {
             cx.on_window_closed(|cx| {
                 if cx.windows().is_empty() {

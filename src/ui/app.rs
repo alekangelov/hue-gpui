@@ -127,7 +127,11 @@ impl AppShell {
 
         let x = (anchor.icon_center_x - pop_w * 0.5)
             .clamp(8.0, (anchor.screen_width - pop_w - 8.0).max(8.0));
-        let y = anchor.menu_bar_bottom_y + 6.0;
+        let y = if anchor.dock_above {
+            (anchor.anchor_y - pop_h - 8.0).max(8.0)
+        } else {
+            anchor.anchor_y + 6.0
+        };
 
         let bounds = Bounds::new(point(px(x), px(y)), size(px(pop_w), px(pop_h)));
 
