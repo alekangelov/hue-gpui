@@ -237,10 +237,10 @@ mod win {
     use windows_sys::Win32::System::Threading::GetCurrentThreadId;
     use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        DispatchMessageW, GWL_STYLE, GetCursorPos, GetMessageW, HWND_TOPMOST, IsIconic, MSG,
-        PostThreadMessageW, SW_HIDE, SW_RESTORE, SW_SHOW, SWP_FRAMECHANGED, SWP_NOMOVE, SWP_NOSIZE,
-        SWP_SHOWWINDOW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow,
-        TranslateMessage, WM_APP, WM_QUIT, WS_POPUP, WS_VISIBLE,
+        DispatchMessageW, GWL_STYLE, GetCursorPos, GetMessageW, HWND_TOPMOST, IsIconic, IsZoomed,
+        MSG, PostThreadMessageW, SW_HIDE, SW_MAXIMIZE, SW_RESTORE, SW_SHOW, SWP_FRAMECHANGED,
+        SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowLongPtrW,
+        SetWindowPos, ShowWindow, TranslateMessage, WM_APP, WM_QUIT, WS_POPUP, WS_VISIBLE,
     };
 
     use super::{TrayAnchor, TrayCommand, format_tooltip};
@@ -286,6 +286,19 @@ mod win {
                     ShowWindow(hwnd, SW_RESTORE);
                 }
                 SetForegroundWindow(hwnd);
+            }
+        }
+    }
+
+    /// Toggle maximize / restore on Windows (`IsZoomed` -> `SW_RESTORE`, else `SW_MAXIMIZE`).
+    pub fn toggle_maximize_window(window: &gpui::Window) {
+        if let Some(hwnd) = hwnd_from_window(window) {
+            unsafe {
+                if IsZoomed(hwnd) != 0 {
+                    ShowWindow(hwnd, SW_RESTORE);
+                } else {
+                    ShowWindow(hwnd, SW_MAXIMIZE);
+                }
             }
         }
     }
@@ -616,7 +629,7 @@ pub use mac::{PlatformStatusTray, set_accessory_activation_policy};
 #[cfg(target_os = "windows")]
 pub use win::{
     PlatformStatusTray, configure_popover_window, hide_window, set_accessory_activation_policy,
-    show_window,
+    show_window, toggle_maximize_window,
 };
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]

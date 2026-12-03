@@ -1546,6 +1546,9 @@ impl HueApp {
                             .text_color(Theme::text_secondary())
                             .hover(|s| s.bg(rgba(0xFFFFFF14)).text_color(Theme::text_primary()))
                             .on_click(|_, window, _| {
+                                #[cfg(target_os = "windows")]
+                                crate::platform_tray::toggle_maximize_window(window);
+                                #[cfg(not(target_os = "windows"))]
                                 window.zoom_window();
                             })
                             .child(if is_maximized { "❐" } else { "□" }),
