@@ -1,3 +1,5 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod config;
 mod hue;
 mod platform_tray;
@@ -61,6 +63,12 @@ fn main() {
         }
         #[cfg(not(target_os = "macos"))]
         {
+            cx.on_window_closed(|cx| {
+                if cx.windows().is_empty() {
+                    cx.quit();
+                }
+            })
+            .detach();
             AppShell::open_studio(cx, None, false);
         }
     });

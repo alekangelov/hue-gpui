@@ -229,6 +229,7 @@ impl MacStatusTray {
 
     pub fn update_status(&self, _any_on: bool, _on_count: usize, _total_count: usize) {}
 
+    #[allow(dead_code)]
     pub fn current_anchor(&self) -> Option<TrayAnchor> {
         None
     }

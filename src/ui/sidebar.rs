@@ -93,7 +93,11 @@ impl HueApp {
             // Top macOS traffic-light clearance + brand header
             .child(
                 div()
-                    .pt(px(44.0))
+                    .pt(px(if cfg!(target_os = "macos") {
+                        44.0
+                    } else {
+                        18.0
+                    }))
                     .px(px(16.0))
                     .pb(px(14.0))
                     .flex()

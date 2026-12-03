@@ -93,7 +93,7 @@ impl HueApp {
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.discover_bridges(cx);
                                             }))
-                                            .child("Auto-Discover on LAN"),
+                                            .child("Scan Network"),
                                     ),
                             )
                             .when(!bridges.is_empty(), |el| {
@@ -101,6 +101,10 @@ impl HueApp {
                                     bridges.into_iter().enumerate().map(|(i, b)| {
                                         let ip = b.internal_ip_address.clone();
                                         let ip_click = ip.clone();
+                                        let label = match b.name {
+                                            Some(name) => format!("{name} · {ip}"),
+                                            None => format!("{ip} · {}", b.id),
+                                        };
                                         div()
                                             .id(SharedString::from(format!("bridge-chip-{i}")))
                                             .px(px(11.0))
@@ -119,7 +123,7 @@ impl HueApp {
                                                     input.set_value(ip_click.clone(), cx);
                                                 });
                                             }))
-                                            .child(format!("{ip} · {}", b.id))
+                                            .child(label)
                                     }),
                                 ))
                             }),

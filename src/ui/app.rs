@@ -201,16 +201,25 @@ impl AppShell {
             }
         }
 
+        #[cfg(target_os = "macos")]
+        let titlebar = Some(TitlebarOptions {
+            title: None,
+            appears_transparent: true,
+            traffic_light_position: Some(point(px(16.0), px(16.0))),
+        });
+        #[cfg(not(target_os = "macos"))]
+        let titlebar = Some(TitlebarOptions {
+            title: Some("Hue Studio".into()),
+            appears_transparent: false,
+            traffic_light_position: None,
+        });
+
         let bounds = Bounds::centered(None, size(px(1280.0), px(820.0)), cx);
         let handle = cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
                 window_min_size: Some(size(px(860.0), px(580.0))),
-                titlebar: Some(TitlebarOptions {
-                    title: None,
-                    appears_transparent: true,
-                    traffic_light_position: Some(point(px(16.0), px(16.0))),
-                }),
+                titlebar,
                 focus: true,
                 ..Default::default()
             },
@@ -490,7 +499,7 @@ impl HueApp {
     }
 
     pub(crate) fn discover_bridges(&mut self, cx: &mut Context<Self>) {
-        self.busy_label = Some("Scanning for Hue Bridges...".to_string());
+        self.busy_label = Some("Scanning local network for Hue Bridges...".to_string());
         self.banner = None;
         cx.notify();
 
@@ -502,7 +511,7 @@ impl HueApp {
                     Ok(bridges) if bridges.is_empty() => {
                         this.discovered_bridges.clear();
                         this.set_banner(
-                            "No bridges returned by discovery.meethue.com — enter your Bridge IP manually.",
+                            "No Hue Bridges found on your local network — enter your Bridge IP manually.",
                             false,
                             cx,
                         );

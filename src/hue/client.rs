@@ -94,31 +94,9 @@ impl HueClient {
         format!("https://{}/clip/v2/resource/{}", self.bridge_ip, path)
     }
 
-    /// Discover Hue Bridges on the local network using MeetHue's discovery endpoint.
+    /// Discover Hue Bridges network-wide using active subnet scanning, mDNS, SSDP, and MeetHue cloud.
     pub async fn discover_bridges() -> Result<Vec<DiscoveredBridge>> {
-        let http = Client::builder()
-            .timeout(Duration::from_secs(6))
-            .build()
-            .context("failed to create discovery client")?;
-
-        let resp = http
-            .get("https://discovery.meethue.com/")
-            .send()
-            .await
-            .context("failed to query discovery.meethue.com")?;
-
-        if !resp.status().is_success() {
-            return Err(anyhow!(
-                "MeetHue discovery returned HTTP {}",
-                resp.status()
-            ));
-        }
-
-        let bridges: Vec<DiscoveredBridge> = resp
-            .json()
-            .await
-            .context("failed to parse bridge discovery response")?;
-        Ok(bridges)
+        super::discovery::discover_bridges().await
     }
 
     /// Pair with a Hue Bridge after pressing the physical Link button on top of the bridge.

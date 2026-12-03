@@ -25,6 +25,7 @@ impl AppConfig {
         let Some(path) = Self::config_path() else {
             return "config.json".to_string();
         };
+        #[cfg(not(target_os = "windows"))]
         if let Some(home) = dirs::home_dir()
             && let Ok(rel) = path.strip_prefix(&home)
         {

@@ -436,12 +436,14 @@ pub struct SceneRecallAction {
     pub action: String,
 }
 
-/// Discovered Hue bridge from `https://discovery.meethue.com/`.
+/// Discovered Hue bridge from local network scanning (mDNS, SSDP, subnet sweep) or MeetHue cloud.
 #[derive(Debug, Clone, Deserialize)]
 pub struct DiscoveredBridge {
     pub id: String,
     #[serde(rename = "internalipaddress")]
     pub internal_ip_address: String,
+    #[serde(default)]
+    pub name: Option<String>,
 }
 
 /// SSE event envelope from `GET /eventstream/clip/v2`.
