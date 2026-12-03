@@ -238,10 +238,13 @@ impl AppShell {
             },
             |window, cx| {
                 #[cfg(target_os = "windows")]
-                window.on_window_should_close(cx, |window, _cx| {
-                    crate::platform_tray::hide_window(window);
-                    false
-                });
+                {
+                    crate::platform_tray::apply_window_icon(window);
+                    window.on_window_should_close(cx, |window, _cx| {
+                        crate::platform_tray::hide_window(window);
+                        false
+                    });
+                }
                 let view = cx.new(|cx| StudioWindow::new(app.clone(), cx));
                 let fh = view.read(cx).focus_handle(cx);
                 window.focus(&fh);

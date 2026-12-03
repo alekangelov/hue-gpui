@@ -234,15 +234,17 @@ mod win {
     use windows_sys::Win32::Graphics::Gdi::{
         GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
     };
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::System::Threading::GetCurrentThreadId;
     use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        DispatchMessageW, GWL_STYLE, GetCursorPos, GetMessageW, HWND_TOPMOST, IsIconic, IsZoomed,
-        MSG, PostMessageW, PostThreadMessageW, SC_MOVE, SW_HIDE, SW_MAXIMIZE, SW_NORMAL,
-        SW_RESTORE, SW_SHOW, SWP_FRAMECHANGED, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
+        DispatchMessageW, GWL_STYLE, GetCursorPos, GetMessageW, HWND_TOPMOST, ICON_BIG, ICON_SMALL,
+        IMAGE_ICON, IsIconic, IsZoomed, LR_DEFAULTSIZE, LR_SHARED, LoadImageW, MSG, PostMessageW,
+        PostThreadMessageW, SC_MOVE, SW_HIDE, SW_MAXIMIZE, SW_NORMAL, SW_RESTORE, SW_SHOW,
+        SWP_FRAMECHANGED, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SendMessageW,
         SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, ShowWindowAsync,
-        TranslateMessage, WM_APP, WM_QUIT, WM_SYSCOMMAND, WS_POPUP, WS_VISIBLE,
+        TranslateMessage, WM_APP, WM_QUIT, WM_SETICON, WM_SYSCOMMAND, WS_POPUP, WS_VISIBLE,
     };
 
     use super::{TrayAnchor, TrayCommand, format_tooltip};
@@ -266,6 +268,24 @@ mod win {
                     SWP_NOMOVE | SWP_NOSIZE | SWP_FRAMECHANGED | SWP_SHOWWINDOW,
                 );
                 SetForegroundWindow(hwnd);
+            }
+        }
+    }
+
+    /// Apply the embedded Windows `.ico` resource (ID 1) to a GPUI window's taskbar & Alt+Tab icon.
+    pub fn apply_window_icon(window: &gpui::Window) {
+        if let Some(hwnd) = hwnd_from_window(window) {
+            unsafe {
+                let hinst = GetModuleHandleW(std::ptr::null());
+                let res_id = 1usize as *const u16;
+                let big = LoadImageW(hinst, res_id, IMAGE_ICON, 0, 0, LR_DEFAULTSIZE | LR_SHARED);
+                let small = LoadImageW(hinst, res_id, IMAGE_ICON, 16, 16, LR_SHARED);
+                if !big.is_null() {
+                    SendMessageW(hwnd, WM_SETICON, ICON_BIG as usize, big as isize);
+                }
+                if !small.is_null() {
+                    SendMessageW(hwnd, WM_SETICON, ICON_SMALL as usize, small as isize);
+                }
             }
         }
     }
@@ -640,8 +660,8 @@ pub use mac::{PlatformStatusTray, set_accessory_activation_policy};
 
 #[cfg(target_os = "windows")]
 pub use win::{
-    PlatformStatusTray, configure_popover_window, hide_window, set_accessory_activation_policy,
-    show_window, start_window_drag, toggle_maximize_window,
+    PlatformStatusTray, apply_window_icon, configure_popover_window, hide_window,
+    set_accessory_activation_policy, show_window, start_window_drag, toggle_maximize_window,
 };
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]

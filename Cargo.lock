@@ -2813,6 +2813,7 @@ dependencies = [
  "async-channel 2.5.0",
  "cocoa 0.26.0",
  "dirs 6.0.0",
+ "embed-resource",
  "futures-util",
  "gpui",
  "if-addrs",
