@@ -4,8 +4,9 @@ use std::time::{Duration, Instant};
 use futures_util::future::join_all;
 use gpui::{
     App, Bounds, Context, Entity, FocusHandle, Focusable, Global, KeyBinding, Task,
-    TitlebarOptions, Window, WindowBounds, WindowHandle, WindowKind, WindowOptions, actions, div,
-    point, prelude::*, px, rgba, size,
+    TitlebarOptions, Window, WindowBounds, WindowControlArea, WindowHandle, WindowKind,
+    WindowOptions, actions, div, linear_color_stop, linear_gradient, point, prelude::*, px, rgb,
+    rgba, size,
 };
 
 use crate::config::AppConfig;
@@ -145,11 +146,17 @@ impl AppShell {
                 is_movable: false,
                 is_resizable: false,
                 is_minimizable: false,
-                window_background: gpui::WindowBackgroundAppearance::Transparent,
+                window_background: if cfg!(target_os = "windows") {
+                    gpui::WindowBackgroundAppearance::Opaque
+                } else {
+                    gpui::WindowBackgroundAppearance::Transparent
+                },
                 display_id,
                 ..Default::default()
             },
             |window, cx| {
+                #[cfg(target_os = "windows")]
+                crate::platform_tray::configure_popover_window(window);
                 let view = cx.new(|cx| PopoverView::new(app.clone(), window, cx));
                 let fh = view.read(cx).focus_handle(cx);
                 window.focus(&fh);
@@ -216,7 +223,7 @@ impl AppShell {
         #[cfg(not(target_os = "macos"))]
         let titlebar = Some(TitlebarOptions {
             title: Some("Hue Studio".into()),
-            appears_transparent: false,
+            appears_transparent: true,
             traffic_light_position: None,
         });
 
@@ -1415,10 +1422,148 @@ impl HueApp {
             }
         }
     }
+    #[cfg(not(target_os = "macos"))]
+    fn render_custom_titlebar(&self, window: &Window) -> impl IntoElement {
+        let is_maximized = window.is_maximized();
+        let (dot_color, status_text) = match &self.mode {
+            ConnectionMode::Live {
+                bridge_ip,
+                sse_live,
+            } => (
+                if *sse_live {
+                    Theme::success()
+                } else {
+                    Theme::warning()
+                },
+                if *sse_live {
+                    format!("Live · {bridge_ip}")
+                } else {
+                    format!("Syncing · {bridge_ip}")
+                },
+            ),
+            ConnectionMode::Demo => (Theme::accent_violet(), "Demo Home".to_string()),
+            ConnectionMode::Setup => (Theme::text_muted(), "Not Connected".to_string()),
+        };
+
+        div()
+            .id("custom-titlebar")
+            .w_full()
+            .h(px(36.0))
+            .flex_shrink_0()
+            .bg(Theme::bg_sidebar())
+            .border_b_1()
+            .border_color(Theme::border_subtle())
+            .flex()
+            .items_center()
+            .justify_between()
+            // Draggable left + center region
+            .child(
+                div()
+                    .flex_1()
+                    .h_full()
+                    .px(px(14.0))
+                    .window_control_area(WindowControlArea::Drag)
+                    .flex()
+                    .items_center()
+                    .gap(px(10.0))
+                    .child(
+                        div()
+                            .w(px(14.0))
+                            .h(px(14.0))
+                            .rounded_full()
+                            .bg(linear_gradient(
+                                135.0,
+                                linear_color_stop(rgb(0xFBBF24), 0.0),
+                                linear_color_stop(rgb(0xEC4899), 1.0),
+                            )),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(Theme::text_primary())
+                            .child("Hue Studio"),
+                    )
+                    .child(
+                        div()
+                            .px(px(8.0))
+                            .py(px(2.0))
+                            .rounded(px(999.0))
+                            .bg(rgba(0xFFFFFF08))
+                            .border_1()
+                            .border_color(Theme::border_subtle())
+                            .flex()
+                            .items_center()
+                            .gap(px(5.0))
+                            .child(
+                                div()
+                                    .w(px(6.0))
+                                    .h(px(6.0))
+                                    .rounded_full()
+                                    .bg(dot_color),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(Theme::text_muted())
+                                    .child(status_text),
+                            ),
+                    ),
+            )
+            // Native Windows window control buttons (Min / Max / Close)
+            .child(
+                div()
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .child(
+                        div()
+                            .id("titlebar-min")
+                            .w(px(46.0))
+                            .h_full()
+                            .window_control_area(WindowControlArea::Min)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_xs()
+                            .text_color(Theme::text_secondary())
+                            .hover(|s| s.bg(rgba(0xFFFFFF14)).text_color(Theme::text_primary()))
+                            .child("─"),
+                    )
+                    .child(
+                        div()
+                            .id("titlebar-max")
+                            .w(px(46.0))
+                            .h_full()
+                            .window_control_area(WindowControlArea::Max)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_xs()
+                            .text_color(Theme::text_secondary())
+                            .hover(|s| s.bg(rgba(0xFFFFFF14)).text_color(Theme::text_primary()))
+                            .child(if is_maximized { "❐" } else { "□" }),
+                    )
+                    .child(
+                        div()
+                            .id("titlebar-close")
+                            .w(px(46.0))
+                            .h_full()
+                            .window_control_area(WindowControlArea::Close)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_xs()
+                            .text_color(Theme::text_secondary())
+                            .hover(|s| s.bg(rgba(0xE81123FF)).text_color(rgb(0xFFFFFF)))
+                            .child("✕"),
+                    ),
+            )
+    }
 }
 
 impl Render for HueApp {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let selected_light = self
             .selected_light_id
             .as_deref()
@@ -1427,7 +1572,7 @@ impl Render for HueApp {
 
         let banner = self.banner.clone();
 
-        div()
+        let root = div()
             .id("hue-app-root")
             .track_focus(&self.focus_handle)
             .size_full()
@@ -1444,7 +1589,15 @@ impl Render for HueApp {
             }))
             .on_action(|_: &QuitApp, _, cx| {
                 cx.quit();
-            })
+            });
+
+        #[cfg(not(target_os = "macos"))]
+        let root = root.child(self.render_custom_titlebar(window));
+
+        #[cfg(target_os = "macos")]
+        let _ = window;
+
+        root
             // Main 3-pane workspace
             .child(
                 div()

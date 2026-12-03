@@ -612,13 +612,21 @@ impl Render for PopoverView {
         let app_for_refresh_action = self.app.clone();
         let expanded_id = self.expanded_light_id.clone();
 
-        // Outer transparent wrapper so rounded popover corners + subtle border look crisp on macOS
+        // Outer wrapper: rounded transparent corners on macOS, crisp borderless opaque surface on Windows.
         div()
             .id("hue-popover-root")
             .track_focus(&self.focus_handle)
             .size_full()
-            .rounded(px(16.0))
-            .bg(rgba(0x0C0C0FF5))
+            .rounded(px(if cfg!(target_os = "windows") {
+                0.0
+            } else {
+                16.0
+            }))
+            .bg(if cfg!(target_os = "windows") {
+                rgba(0x0C0C0FFF)
+            } else {
+                rgba(0x0C0C0FF5)
+            })
             .border_1()
             .border_color(Theme::border_medium())
             .overflow_hidden()

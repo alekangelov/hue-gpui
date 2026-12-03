@@ -237,8 +237,10 @@ mod win {
     use windows_sys::Win32::System::Threading::GetCurrentThreadId;
     use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        DispatchMessageW, GetCursorPos, GetMessageW, IsIconic, MSG, PostThreadMessageW, SW_HIDE,
-        SW_RESTORE, SW_SHOW, SetForegroundWindow, ShowWindow, TranslateMessage, WM_APP, WM_QUIT,
+        DispatchMessageW, GWL_STYLE, GetCursorPos, GetMessageW, HWND_TOPMOST, IsIconic, MSG,
+        PostThreadMessageW, SW_HIDE, SW_RESTORE, SW_SHOW, SWP_FRAMECHANGED, SWP_NOMOVE, SWP_NOSIZE,
+        SWP_SHOWWINDOW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow,
+        TranslateMessage, WM_APP, WM_QUIT, WS_POPUP, WS_VISIBLE,
     };
 
     use super::{TrayAnchor, TrayCommand, format_tooltip};
@@ -246,6 +248,25 @@ mod win {
     const WM_TRAY_UPDATE: u32 = WM_APP + 1;
 
     pub fn set_accessory_activation_policy() {}
+
+    /// Configure the tray quick-control popover on Windows as a true borderless always-on-top popup.
+    pub fn configure_popover_window(window: &gpui::Window) {
+        if let Some(hwnd) = hwnd_from_window(window) {
+            unsafe {
+                SetWindowLongPtrW(hwnd, GWL_STYLE, (WS_POPUP | WS_VISIBLE) as isize);
+                SetWindowPos(
+                    hwnd,
+                    HWND_TOPMOST,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_FRAMECHANGED | SWP_SHOWWINDOW,
+                );
+                SetForegroundWindow(hwnd);
+            }
+        }
+    }
 
     /// Hide a GPUI window on Windows (minimize-to-tray behavior).
     pub fn hide_window(window: &gpui::Window) {
@@ -593,7 +614,10 @@ fn format_tooltip(on_count: usize, total_count: usize) -> String {
 pub use mac::{PlatformStatusTray, set_accessory_activation_policy};
 
 #[cfg(target_os = "windows")]
-pub use win::{PlatformStatusTray, hide_window, set_accessory_activation_policy, show_window};
+pub use win::{
+    PlatformStatusTray, configure_popover_window, hide_window, set_accessory_activation_policy,
+    show_window,
+};
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
 pub fn set_accessory_activation_policy() {}
