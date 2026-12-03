@@ -238,11 +238,11 @@ mod win {
     use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        DispatchMessageW, GWL_STYLE, GetCursorPos, GetMessageW, HTCAPTION, HWND_TOPMOST, IsIconic,
-        IsZoomed, MSG, PostMessageW, PostThreadMessageW, SW_HIDE, SW_MAXIMIZE, SW_NORMAL,
+        DispatchMessageW, GWL_STYLE, GetCursorPos, GetMessageW, HWND_TOPMOST, IsIconic, IsZoomed,
+        MSG, PostMessageW, PostThreadMessageW, SC_MOVE, SW_HIDE, SW_MAXIMIZE, SW_NORMAL,
         SW_RESTORE, SW_SHOW, SWP_FRAMECHANGED, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
         SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, ShowWindowAsync,
-        TranslateMessage, WM_APP, WM_NCLBUTTONDOWN, WM_QUIT, WS_POPUP, WS_VISIBLE,
+        TranslateMessage, WM_APP, WM_QUIT, WM_SYSCOMMAND, WS_POPUP, WS_VISIBLE,
     };
 
     use super::{TrayAnchor, TrayCommand, format_tooltip};
@@ -309,11 +309,8 @@ mod win {
     pub fn start_window_drag(window: &gpui::Window) {
         if let Some(hwnd) = hwnd_from_window(window) {
             unsafe {
-                let mut pt = POINT { x: 0, y: 0 };
-                let _ = GetCursorPos(&mut pt);
-                let lparam = ((pt.y as u32 & 0xFFFF) << 16) | (pt.x as u32 & 0xFFFF);
                 ReleaseCapture();
-                PostMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION as usize, lparam as isize);
+                PostMessageW(hwnd, WM_SYSCOMMAND, (SC_MOVE | 0x0002) as usize, 0);
             }
         }
     }
