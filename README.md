@@ -21,10 +21,10 @@
 
 ## Highlights
 
-- **Dual-Window Native Experience** — Lives cleanly in your macOS top menu bar (`NSStatusItem` with live SF Symbol bulb status and tooltip) with a docked quick-control popover, and expands into a full 3-pane **Hue Studio** window whenever you want deep color, scene, and room control.
+- **Dual-Window Native Experience** — Lives cleanly in your macOS top menu bar (`NSStatusItem`) and **Windows System Tray** (live on/off bulb icon, tooltip, left-click quick-control popover, and right-click menu), with a full 3-pane **Hue Studio** window featuring a custom dark titlebar on Windows.
 - **Luminous Dark Ambient UI** — Every room hero card, scene chip, and light card dynamically glows with each bulb's actual CIE xy / Kelvin color, rendered at native refresh rates on the GPU via GPUI.
 - **Full Philips Hue CLIP v2 Local API**:
-  - Auto-discovery via `https://discovery.meethue.com/` or manual Bridge IP entry.
+  - **Network-Wide Auto-Discovery** — Scans all local IPv4 subnets, mDNS (`_hue._tcp.local`), SSDP/UPnP, and MeetHue cloud in parallel, or enter a Bridge IP manually.
   - One-click **Link Button Pairing** (`POST /api`) with persistent local config storage.
   - **Real-time SSE Event Stream** (`/eventstream/clip/v2`) so physical Hue dimmer switches, motion sensors, and mobile app changes stay synced live.
   - Rooms, Zones, Individual Lights, Master Room Brightness, and **All On / All Off** controls.
@@ -62,6 +62,16 @@ cargo run --release
 ```
 
 On macOS, `hue-gpui` opens its docked menu bar popover on launch (click **Studio ↗** to open the full window). On Linux and Windows, it opens directly into the full Hue Studio window.
+
+### Install on Windows
+
+Download **`HueStudio-Setup-x64.exe`** (installer) or **`hue-gpui-windows-x64.zip`** (portable) from [GitHub Releases](https://github.com/alekangelov/hue-gpui/releases), or install locally from source:
+
+```powershell
+.\scripts\install-windows.ps1 -DesktopShortcut -StartWithWindows
+```
+
+This installs `hue-gpui.exe` to `%LOCALAPPDATA%\Programs\Hue Studio`, creates Start Menu / Desktop shortcuts, and registers an uninstaller in Windows **Apps & Features**.
 
 ### Package as a macOS `.app` Bundle
 
