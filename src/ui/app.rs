@@ -1510,7 +1510,7 @@ impl HueApp {
                             ),
                     ),
             )
-            // Native Windows window control buttons (Min / Max / Close)
+            // Custom Windows window control buttons (Min / Max / Close)
             .child(
                 div()
                     .h_full()
@@ -1521,13 +1521,16 @@ impl HueApp {
                             .id("titlebar-min")
                             .w(px(46.0))
                             .h_full()
-                            .window_control_area(WindowControlArea::Min)
+                            .cursor_pointer()
                             .flex()
                             .items_center()
                             .justify_center()
                             .text_xs()
                             .text_color(Theme::text_secondary())
                             .hover(|s| s.bg(rgba(0xFFFFFF14)).text_color(Theme::text_primary()))
+                            .on_click(|_, window, _| {
+                                window.minimize_window();
+                            })
                             .child("─"),
                     )
                     .child(
@@ -1535,13 +1538,16 @@ impl HueApp {
                             .id("titlebar-max")
                             .w(px(46.0))
                             .h_full()
-                            .window_control_area(WindowControlArea::Max)
+                            .cursor_pointer()
                             .flex()
                             .items_center()
                             .justify_center()
                             .text_xs()
                             .text_color(Theme::text_secondary())
                             .hover(|s| s.bg(rgba(0xFFFFFF14)).text_color(Theme::text_primary()))
+                            .on_click(|_, window, _| {
+                                window.zoom_window();
+                            })
                             .child(if is_maximized { "❐" } else { "□" }),
                     )
                     .child(
@@ -1549,13 +1555,19 @@ impl HueApp {
                             .id("titlebar-close")
                             .w(px(46.0))
                             .h_full()
-                            .window_control_area(WindowControlArea::Close)
+                            .cursor_pointer()
                             .flex()
                             .items_center()
                             .justify_center()
                             .text_xs()
                             .text_color(Theme::text_secondary())
                             .hover(|s| s.bg(rgba(0xE81123FF)).text_color(rgb(0xFFFFFF)))
+                            .on_click(|_, window, _| {
+                                #[cfg(target_os = "windows")]
+                                crate::platform_tray::hide_window(window);
+                                #[cfg(not(target_os = "windows"))]
+                                window.remove_window();
+                            })
                             .child("✕"),
                     ),
             )
