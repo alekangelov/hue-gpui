@@ -1456,13 +1456,30 @@ impl HueApp {
             .flex()
             .items_center()
             .justify_between()
-            // Draggable left + center region
+            // Draggable left + center region (single-click drag + double-click maximize)
             .child(
                 div()
+                    .id("titlebar-drag-area")
                     .flex_1()
                     .h_full()
                     .px(px(14.0))
-                    .window_control_area(WindowControlArea::Drag)
+                    .when(!cfg!(target_os = "windows"), |el| {
+                        el.window_control_area(WindowControlArea::Drag)
+                    })
+                    .on_mouse_down(gpui::MouseButton::Left, |event, window, _cx| {
+                        #[cfg(target_os = "windows")]
+                        {
+                            if event.click_count >= 2 {
+                                crate::platform_tray::toggle_maximize_window(window);
+                            } else {
+                                crate::platform_tray::start_window_drag(window);
+                            }
+                        }
+                        #[cfg(not(target_os = "windows"))]
+                        {
+                            let _ = (event, window);
+                        }
+                    })
                     .flex()
                     .items_center()
                     .gap(px(10.0))

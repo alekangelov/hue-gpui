@@ -236,11 +236,13 @@ mod win {
     };
     use windows_sys::Win32::System::Threading::GetCurrentThreadId;
     use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        DispatchMessageW, GWL_STYLE, GetCursorPos, GetMessageW, HWND_TOPMOST, IsIconic, IsZoomed,
-        MSG, PostThreadMessageW, SW_HIDE, SW_MAXIMIZE, SW_RESTORE, SW_SHOW, SWP_FRAMECHANGED,
-        SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SetForegroundWindow, SetWindowLongPtrW,
-        SetWindowPos, ShowWindow, TranslateMessage, WM_APP, WM_QUIT, WS_POPUP, WS_VISIBLE,
+        DispatchMessageW, GWL_STYLE, GetCursorPos, GetMessageW, HTCAPTION, HWND_TOPMOST, IsIconic,
+        IsZoomed, MSG, PostMessageW, PostThreadMessageW, SW_HIDE, SW_MAXIMIZE, SW_NORMAL,
+        SW_RESTORE, SW_SHOW, SWP_FRAMECHANGED, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
+        SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, ShowWindow, ShowWindowAsync,
+        TranslateMessage, WM_APP, WM_NCLBUTTONDOWN, WM_QUIT, WS_POPUP, WS_VISIBLE,
     };
 
     use super::{TrayAnchor, TrayCommand, format_tooltip};
@@ -272,7 +274,7 @@ mod win {
     pub fn hide_window(window: &gpui::Window) {
         if let Some(hwnd) = hwnd_from_window(window) {
             unsafe {
-                ShowWindow(hwnd, SW_HIDE);
+                ShowWindowAsync(hwnd, SW_HIDE);
             }
         }
     }
@@ -290,15 +292,28 @@ mod win {
         }
     }
 
-    /// Toggle maximize / restore on Windows (`IsZoomed` -> `SW_RESTORE`, else `SW_MAXIMIZE`).
+    /// Toggle maximize / restore asynchronously so GPUI processes `WM_SIZE` cleanly after input handling.
     pub fn toggle_maximize_window(window: &gpui::Window) {
         if let Some(hwnd) = hwnd_from_window(window) {
             unsafe {
                 if IsZoomed(hwnd) != 0 {
-                    ShowWindow(hwnd, SW_RESTORE);
+                    ShowWindowAsync(hwnd, SW_NORMAL);
                 } else {
-                    ShowWindow(hwnd, SW_MAXIMIZE);
+                    ShowWindowAsync(hwnd, SW_MAXIMIZE);
                 }
+            }
+        }
+    }
+
+    /// Begin a native Windows titlebar drag (supports Aero Snap and drag-to-unmaximize).
+    pub fn start_window_drag(window: &gpui::Window) {
+        if let Some(hwnd) = hwnd_from_window(window) {
+            unsafe {
+                let mut pt = POINT { x: 0, y: 0 };
+                let _ = GetCursorPos(&mut pt);
+                let lparam = ((pt.y as u32 & 0xFFFF) << 16) | (pt.x as u32 & 0xFFFF);
+                ReleaseCapture();
+                PostMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION as usize, lparam as isize);
             }
         }
     }
@@ -629,7 +644,7 @@ pub use mac::{PlatformStatusTray, set_accessory_activation_policy};
 #[cfg(target_os = "windows")]
 pub use win::{
     PlatformStatusTray, configure_popover_window, hide_window, set_accessory_activation_policy,
-    show_window, toggle_maximize_window,
+    show_window, start_window_drag, toggle_maximize_window,
 };
 
 #[cfg(not(any(target_os = "macos", target_os = "windows")))]
